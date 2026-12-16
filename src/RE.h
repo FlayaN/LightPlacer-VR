@@ -28,12 +28,11 @@ template <>
 struct glz::meta<RE::NiColor>
 {
 	static constexpr auto read = [](RE::NiColor& input, const std::array<float, 3>& vec) {
+		const bool is_normalized = std::ranges::all_of(vec, [](float v) {
+			return v >= -1.0f && v <= 1.0f;
+		});
 		for (std::size_t i = 0; i < RE::NiColor::kTotal; ++i) {
-			if (vec[i] >= -1.0f && vec[i] <= 1.0f) {
-				input[i] = vec[i];
-			} else {
-				input[i] = vec[i] / 255;
-			}
+			input[i] = is_normalized ? vec[i] : vec[i] / 255.0f;
 		}
 	};
 	static constexpr auto write = [](auto const& input) -> auto {
@@ -86,14 +85,10 @@ namespace RE
 	T* GetFormFromID(const std::string& a_str)
 	{
 		auto formID = GetFormID(a_str);
-		return formID != 0 ? TESForm::LookupByID<T>(GetFormID(a_str)) : nullptr;
+		return formID != 0 ? TESForm::LookupByID<T>(formID) : nullptr;
 	}
 
-#ifndef SKYRIMVR
-	const char*  GetGameVersionImpl();
-	REL::Version GetGameVersion();
-#endif
-
+	NiAVObject*     GetChildByName(NiNode* a_parent, std::string_view a_name);
 	NiAVObject*     GetReferenceAttachRoot(ReferenceEffect* a_referenceEffect);
 	TESBoundObject* GetReferenceEffectBase(const TESObjectREFRPtr& a_ref, const ReferenceEffect* a_referenceEffect);
 	BGSArtObject*   GetCastingArt(const MagicItem* a_magicItem);
@@ -101,10 +96,12 @@ namespace RE
 	NiNode*         GetCastingArtNode(ActorMagicCaster* a_actorMagicCaster);
 	NiAVObject*     GetObjectByName(RE::NiAVObject* a_root, std::string_view a_name);
 	bool            IsDynDOLODForm(const TESObjectREFR* a_ref);
+	bool            IsUnderInactiveSwitchNode(NiAVObject* a_obj, const NiAVObject* a_attachNode);
 	float           NiSinQImpl(float a_value);
 	float           NiCosQImpl(float a_value);
 	float           NiSinQ(float a_radians);
 	float           NiCosQ(float a_radians);
+	RE::OBJECT_TYPE StringToObjectType(std::string_view a_str);
 	NiMatrix3       ToMatrix(const NiPoint3& a_point);
 	bool            ToggleMasterParticleAddonNodes(const NiNode* a_node, bool a_enable);
 	void            UpdateLight(TESObjectLIGH* a_light, const NiPointer<NiPointLight>& a_ptLight, TESObjectREFR* a_ref, float a_wantDimmer);

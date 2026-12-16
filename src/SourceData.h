@@ -29,23 +29,20 @@ struct SourceData
 	std::string_view     modelPath;
 };
 
-using SourceDataPtr = SourceData;
-
 struct SourceAttachData
 {
 	SourceAttachData() = default;
 
-	bool Initialize(const SourceDataPtr& a_srcData);
+	bool Initialize(const SourceData& a_srcData);
 
 	// members
 	SOURCE_TYPE             type{ SOURCE_TYPE::kNone };
 	std::uint32_t           miscID{ std::numeric_limits<std::uint32_t>::max() };
 	RE::TESObjectREFRPtr    ref{};
+	RE::RefHandle           handle{};
 	RE::NiNode*             root{};
 	RE::NiNode*             attachNode{};
 	float                   scale{};
 	std::string             nodeName{};
 	std::vector<RE::FormID> filterIDs{};
 };
-
-using SourceAttachDataPtr = SourceAttachData;

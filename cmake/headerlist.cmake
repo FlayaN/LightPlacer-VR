@@ -10,10 +10,11 @@ set(headers ${headers}
 	src/Hooks/Update.h
 	src/LightControllers.h
 	src/LightData.h
+	src/LightsToUpdate.h
 	src/Manager.h
 	src/PCH.h
 	src/Papyrus.h
-	src/ProcessedLights.h
+	src/PlacedLights.h
 	src/RE.h
 	src/Settings.h
 	src/SourceData.h

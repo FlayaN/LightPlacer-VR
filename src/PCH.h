@@ -5,15 +5,13 @@
 #include <shared_mutex>
 
 #include "RE/Skyrim.h"
-#include "REX/REX/Singleton.h"
+#include "REX/REX.h"
 #include "SKSE/SKSE.h"
 
-#include <ClibUtil/RNG.hpp>
 #include <ClibUtil/distribution.hpp>
-#include <ClibUtil/simpleINI.hpp>
-#include <ClibUtil/timer.hpp>
 #include <MergeMapperPluginAPI.h>
 //#include <boost_unordered.hpp>
+#include <boost/regex.hpp>
 #include <boost/unordered/concurrent_node_map.hpp>
 #include <boost/unordered/concurrent_node_set.hpp>
 #include <boost/unordered/unordered_flat_map.hpp>
@@ -22,23 +20,18 @@
 #include <frozen/unordered_map.h>
 #include <glaze/glaze.hpp>
 #include <spdlog/sinks/basic_file_sink.h>
-#include <srell.hpp>
 #include <xbyak/xbyak.h>
 
-#define DLLEXPORT __declspec(dllexport)
+#undef ERROR
 
-namespace logger = SKSE::log;
-namespace string = clib_util::string;
 namespace dist = clib_util::distribution;
-namespace ini = clib_util::ini;
+namespace string = clib_util::string;
 
 using namespace std::literals;
-using namespace clib_util::string::literals;
+using namespace REX::STR::literals;
 
 namespace stl
 {
-	using namespace SKSE::stl;
-
 	template <class F, size_t vtbl_idx, class T>
 	void write_vfunc()
 	{
@@ -91,25 +84,21 @@ namespace stl
 
 		T::func = reinterpret_cast<std::uintptr_t>(alloc);
 	}
+}
 
-	template <class T, class F>
-	bool unique_insert(std::vector<T>& vec, const F& element)
-	{
-		if (std::find(vec.begin(), vec.end(), element) == vec.end()) {
-			vec.push_back(element);
-			return true;
-		}
-		return false;
-	}
+#ifndef SKYRIMVR
+namespace Runtime
+{
+	inline constexpr REL::Version SSE_1_7_99(1, 7, 99, 0);
+	inline constexpr REL::Version MIN_ADDRESS_LIBRARY_V5 = SSE_1_7_99;
 
-	template <class T, class F>
-	void unique_erase(std::vector<T>& vec, const F& element)
+	[[nodiscard]] inline bool IsAtLeast1_7_99() noexcept
 	{
-		if (auto it = std::find(vec.begin(), vec.end(), element); it != vec.end()) {
-			vec.erase(it);
-		}
+		static bool result = REX::FModule::GetExecutingModule().GetFileVersion() >= Runtime::SSE_1_7_99;
+		return result;
 	}
 }
+#endif
 
 #include "Common.h"
 #include "RE.h"

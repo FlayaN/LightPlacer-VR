@@ -9,10 +9,11 @@ set(sources ${sources}
 	src/Hooks/Update.cpp
 	src/LightControllers.cpp
 	src/LightData.cpp
+	src/LightsToUpdate.cpp
 	src/Manager.cpp
 	src/PCH.cpp
 	src/Papyrus.cpp
-	src/ProcessedLights.cpp
+	src/PlacedLights.cpp
 	src/RE.cpp
 	src/Settings.cpp
 	src/SourceData.cpp

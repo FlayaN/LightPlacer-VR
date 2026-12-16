@@ -6,8 +6,8 @@ namespace RE
 {
 	FormID GetFormID(const std::string& a_str)
 	{
-		if (const auto splitID = string::split(a_str, "~"); splitID.size() == 2) {
-			const auto  formID = string::to_num<FormID>(splitID[0], true);
+		if (const auto splitID = REX::STR::SPLIT(a_str, "~"); splitID.size() == 2) {
+			const auto  formID = REX::STR::TO_NUM<FormID>(splitID[0], true);
 			const auto& modName = splitID[1];
 			if (g_mergeMapperInterface) {
 				const auto [mergedModName, mergedFormID] = g_mergeMapperInterface->GetNewFormID(modName.c_str(), formID);
@@ -15,8 +15,8 @@ namespace RE
 			}
 			return TESDataHandler::GetSingleton()->LookupFormID(formID, modName);
 		}
-		if (string::is_only_hex(a_str, true)) {
-			return string::to_num<FormID>(a_str, true);
+		if (REX::STR::IS_ONLY_HEX(a_str, true)) {
+			return REX::STR::TO_NUM<FormID>(a_str, true);
 		}
 		if (const auto form = TESForm::LookupByEditorID(a_str)) {
 			return form->GetFormID();
@@ -24,27 +24,19 @@ namespace RE
 		return 0;
 	}
 
-#ifndef SKYRIMVR
-	const char* GetGameVersionImpl()
+	NiAVObject* GetChildByName(NiNode* a_parent, std::string_view a_name)
 	{
-		using func_t = decltype(&GetGameVersionImpl);
-		static REL::Relocation<func_t> func{ RELOCATION_ID(15485, 15650) };
-		return func();
-	}
-
-	REL::Version GetGameVersion()
-	{
-		std::stringstream            ss(GetGameVersionImpl());
-		std::string                  token;
-		std::array<std::uint16_t, 4> version{};
-
-		for (std::size_t i = 0; i < 4 && std::getline(ss, token, '.'); ++i) {
-			version[i] = static_cast<std::uint16_t>(std::stoi(token));
+		if (!a_parent) {
+			return nullptr;
 		}
-
-		return REL::Version(version);
+		for (const auto& child : a_parent->children) {
+			if (child && child->name == a_name) {
+				return child.get();
+			}
+		}
+		return nullptr;
 	}
-#endif
+
 	NiAVObject* GetReferenceAttachRoot(ReferenceEffect* a_referenceEffect)
 	{
 		if (const auto weapController = skyrim_cast<WeaponEnchantmentController*>(a_referenceEffect->controller)) {
@@ -123,7 +115,7 @@ namespace RE
 
 		NiAVObject* object = nullptr;
 
-		RE::BSVisit::TraverseScenegraphObjects(a_root, [a_root, a_name, &object](RE::NiAVObject* a_object) -> RE::BSVisit::BSVisitControl {
+		RE::BSVisit::TraverseScenegraphObjects(a_root, [a_name, &object](RE::NiAVObject* a_object) -> RE::BSVisit::BSVisitControl {
 			if (a_object->name == a_name) {
 				object = a_object;
 				return RE::BSVisit::BSVisitControl::kStop;
@@ -138,6 +130,20 @@ namespace RE
 	{
 		auto file = a_ref->GetDescriptionOwnerFile();
 		return file && (strcmp(file->fileName, "DynDOLOD.esm") == 0 || strcmp(file->fileName, "DynDOLOD.esp") == 0);
+	}
+
+	bool IsUnderInactiveSwitchNode(NiAVObject* a_obj, const NiAVObject* a_attachNode)
+	{
+		for (auto child = a_obj; child && child != a_attachNode && child->parent; child = child->parent) {
+			const auto switchNode = child->parent->AsSwitchNode();
+			if (!switchNode) {
+				continue;
+			}
+			if (switchNode->index < 0 || switchNode->index >= switchNode->children.size() || switchNode->children[static_cast<std::uint16_t>(switchNode->index)].get() != child) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	float NiSinQImpl(float a_value)
@@ -1186,6 +1192,125 @@ namespace RE
 	float NiCosQ(float a_radians)
 	{
 		return NiCosQImpl((512.0f / NI_TWO_PI) * a_radians);
+	}
+
+	RE::OBJECT_TYPE StringToObjectType(std::string_view a_str)
+	{
+		static constexpr frozen::unordered_map<std::string_view, RE::OBJECT_TYPE, 103> objectTypeNames = {
+			{ "Activator", RE::OBJECT_TYPE::kActivator },
+			{ "Armor", RE::OBJECT_TYPE::kArmor },
+			{ "Book", RE::OBJECT_TYPE::kBook },
+			{ "Container", RE::OBJECT_TYPE::kContainer },
+			{ "Door", RE::OBJECT_TYPE::kDoor },
+			{ "Ingredient", RE::OBJECT_TYPE::kIngredient },
+			{ "Light", RE::OBJECT_TYPE::kLight },
+			{ "MiscItem", RE::OBJECT_TYPE::kMiscItem },
+			{ "Static", RE::OBJECT_TYPE::kStatic },
+			{ "Grass", RE::OBJECT_TYPE::kGrass },
+			{ "Tree", RE::OBJECT_TYPE::kTree },
+			{ "Weapon", RE::OBJECT_TYPE::kWeapon },
+			{ "Actor", RE::OBJECT_TYPE::kActor },
+			{ "LeveledCharacter", RE::OBJECT_TYPE::kLeveledCharacter },
+			{ "Spell", RE::OBJECT_TYPE::kSpell },
+			{ "Enchantment", RE::OBJECT_TYPE::kEnchantment },
+			{ "Potion", RE::OBJECT_TYPE::kPotion },
+			{ "LeveledItem", RE::OBJECT_TYPE::kLeveledItem },
+			{ "Key", RE::OBJECT_TYPE::kKey },
+			{ "Ammo", RE::OBJECT_TYPE::kAmmo },
+			{ "Flora", RE::OBJECT_TYPE::kFlora },
+			{ "Furniture", RE::OBJECT_TYPE::kFurniture },
+			{ "Sound Marker", RE::OBJECT_TYPE::kSoundMarker },
+			{ "LandTexture", RE::OBJECT_TYPE::kLandTexture },
+			{ "CombatStyle", RE::OBJECT_TYPE::kCombatStyle },
+			{ "LoadScreen", RE::OBJECT_TYPE::kLoadScreen },
+			{ "LeveledSpell", RE::OBJECT_TYPE::kLeveledSpell },
+			{ "AnimObject", RE::OBJECT_TYPE::kAnimObject },
+			{ "WaterType", RE::OBJECT_TYPE::kWaterType },
+			{ "IdleMarker", RE::OBJECT_TYPE::kIdleMarker },
+			{ "EffectShader", RE::OBJECT_TYPE::kEffectShader },
+			{ "Projectile", RE::OBJECT_TYPE::kProjectile },
+			{ "TalkingActivator", RE::OBJECT_TYPE::kTalkingActivator },
+			{ "Explosion", RE::OBJECT_TYPE::kExplosion },
+			{ "TextureSet", RE::OBJECT_TYPE::kTextureSet },
+			{ "Debris", RE::OBJECT_TYPE::kDebris },
+			{ "MenuIcon", RE::OBJECT_TYPE::kMenuIcon },
+			{ "FormList", RE::OBJECT_TYPE::kFormList },
+			{ "Perk", RE::OBJECT_TYPE::kPerk },
+			{ "BodyPartData", RE::OBJECT_TYPE::kBodyPartData },
+			{ "AddOnNode", RE::OBJECT_TYPE::kAddOnNode },
+			{ "MovableStatic", RE::OBJECT_TYPE::kMovableStatic },
+			{ "CameraShot", RE::OBJECT_TYPE::kCameraShot },
+			{ "ImpactData", RE::OBJECT_TYPE::kImpactData },
+			{ "ImpactDataSet", RE::OBJECT_TYPE::kImpactDataSet },
+			{ "Quest", RE::OBJECT_TYPE::kQuest },
+			{ "Package", RE::OBJECT_TYPE::kPackage },
+			{ "VoiceType", RE::OBJECT_TYPE::kVoiceType },
+			{ "Class", RE::OBJECT_TYPE::kClass },
+			{ "Race", RE::OBJECT_TYPE::kRace },
+			{ "Eyes", RE::OBJECT_TYPE::kEyes },
+			{ "HeadPart", RE::OBJECT_TYPE::kHeadPart },
+			{ "Faction", RE::OBJECT_TYPE::kFaction },
+			{ "Note", RE::OBJECT_TYPE::kNote },
+			{ "Weather", RE::OBJECT_TYPE::kWeather },
+			{ "Climate", RE::OBJECT_TYPE::kClimate },
+			{ "ArmorAddon", RE::OBJECT_TYPE::kArmorAddon },
+			{ "Global", RE::OBJECT_TYPE::kGlobal },
+			{ "Imagespace", RE::OBJECT_TYPE::kImagespace },
+			{ "Imagespace Modifier", RE::OBJECT_TYPE::kImagespaceModifier },
+			{ "Encounter Zone", RE::OBJECT_TYPE::kEncounterZone },
+			{ "Message", RE::OBJECT_TYPE::kMessage },
+			{ "Constructible Object", RE::OBJECT_TYPE::kConstructibleObject },
+			{ "Acoustic Space", RE::OBJECT_TYPE::kAcousticSpace },
+			{ "Ragdoll", RE::OBJECT_TYPE::kRagdoll },
+			{ "Script", RE::OBJECT_TYPE::kScript },
+			{ "Magic Effect", RE::OBJECT_TYPE::kMagicEffect },
+			{ "Music Type", RE::OBJECT_TYPE::kMusicType },
+			{ "Static Collection", RE::OBJECT_TYPE::kStaticCollection },
+			{ "Keyword", RE::OBJECT_TYPE::kKeyword },
+			{ "Location", RE::OBJECT_TYPE::kLocation },
+			{ "Location Ref Type", RE::OBJECT_TYPE::kLocationRefType },
+			{ "Footstep", RE::OBJECT_TYPE::kFootstep },
+			{ "Footstep Set", RE::OBJECT_TYPE::kFootstepSet },
+			{ "Material Type", RE::OBJECT_TYPE::kMaterialType },
+			{ "Actor Action", RE::OBJECT_TYPE::kActorAction },
+			{ "Music Track", RE::OBJECT_TYPE::kMusicTrack },
+			{ "Word of Power", RE::OBJECT_TYPE::kWordofPower },
+			{ "Shout", RE::OBJECT_TYPE::kShout },
+			{ "Relationship", RE::OBJECT_TYPE::kRelationship },
+			{ "Equip Slot", RE::OBJECT_TYPE::kEquipSlot },
+			{ "Association Type", RE::OBJECT_TYPE::kAssociationType },
+			{ "Outfit", RE::OBJECT_TYPE::kOutfit },
+			{ "Art Object", RE::OBJECT_TYPE::kArtObject },
+			{ "Material Object", RE::OBJECT_TYPE::kMaterialObject },
+			{ "Lighting Template", RE::OBJECT_TYPE::kLightingTemplate },
+			{ "Shader Particle Geometry", RE::OBJECT_TYPE::kShaderParticleGeometry },
+			{ "Visual Effect", RE::OBJECT_TYPE::kVisualEffect },
+			{ "Apparatus", RE::OBJECT_TYPE::kApparatus },
+			{ "Movement Type", RE::OBJECT_TYPE::kMovementType },
+			{ "Hazard", RE::OBJECT_TYPE::kHazard },
+			{ "SM Event Node", RE::OBJECT_TYPE::kSMEventNode },
+			{ "Sound Descriptor", RE::OBJECT_TYPE::kSoundDescriptor },
+			{ "Dual Cast Data", RE::OBJECT_TYPE::kDualCastData },
+			{ "Sound Category", RE::OBJECT_TYPE::kSoundCategory },
+			{ "Soul Gem", RE::OBJECT_TYPE::kSoulGem },
+			{ "Sound Output Model", RE::OBJECT_TYPE::kSoundOutputModel },
+			{ "Collision Layer", RE::OBJECT_TYPE::kCollisionLayer },
+			{ "Scroll", RE::OBJECT_TYPE::kScroll },
+			{ "ColorForm", RE::OBJECT_TYPE::kColorForm },
+			{ "Reverb Parameters", RE::OBJECT_TYPE::kReverbParameters },
+			{ "LensFlare", RE::OBJECT_TYPE::kLensFlare },
+			{ "VolumetricLighting", RE::OBJECT_TYPE::kVolumetricLighting },
+		};
+
+		if (const auto it = objectTypeNames.find(a_str); it != objectTypeNames.end()) {
+			return it->second;
+		}
+
+		if (const auto formType = RE::StringToFormType(a_str); formType != RE::FormType::None) {
+			return RE::FormTypeToObjectType(formType);
+		}
+
+		return RE::OBJECT_TYPE::kInvalid;
 	}
 
 	NiMatrix3 ToMatrix(const NiPoint3& a_point)

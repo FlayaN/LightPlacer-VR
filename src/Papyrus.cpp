@@ -11,9 +11,15 @@ namespace Papyrus
 		}
 
 		auto refHandle = a_ref->CreateRefHandle();
-		LightManager::GetSingleton()->ForEachLight(a_ref, refHandle.native_handle(), [&](const auto&, auto& processedLight) {
-			processedLight.ToggleLights(a_hide, LIGHT_CULL_FLAGS::Script);
-			return true;
+		SKSE::GetTaskInterface()->AddTask([refHandle, a_hide]() {
+			const auto ref = refHandle.get();
+			if (!ref) {
+				return;
+			}
+			LightManager::GetSingleton()->ForEachLight(ref.get(), refHandle.native_handle(), [&](const auto&, auto& placedLight) {
+				placedLight.ToggleLights(a_hide, LIGHT_CULL_FLAGS::Script);
+				return true;
+			});
 		});
 	}
 
@@ -26,8 +32,8 @@ namespace Papyrus
 		bool result = false;
 
 		auto refHandle = a_ref->CreateRefHandle();
-		LightManager::GetSingleton()->ForEachLight(a_ref, refHandle.native_handle(), [&](const auto&, auto& processedLight) {
-			result = processedLight.GetLightsToggled(LIGHT_CULL_FLAGS::Script);
+		LightManager::GetSingleton()->ForEachLight(a_ref, refHandle.native_handle(), [&](const auto&, auto& placedLight) {
+			result = placedLight.GetLightsToggled(LIGHT_CULL_FLAGS::Script);
 			return !result;
 		});
 
@@ -43,7 +49,7 @@ namespace Papyrus
 		a_vm->RegisterFunction("TogglePlacedLight", SCRIPT, TogglePlacedLight);
 		a_vm->RegisterFunction("IsPlacedLightToggled", SCRIPT, IsPlacedLightToggled);
 
-		logger::info("Registered {} class", SCRIPT);
+		REX::INFO("Registered {} class", SCRIPT);
 
 		return true;
 	}

@@ -1,10 +1,13 @@
 #include "Settings.h"
 
+#include <SimpleIni.h>
+#undef ERROR
+
 namespace SETTINGS
 {
 	void Cache::LoadSettings()
 	{
-		logger::info("{:*^50}", "SETTINGS");
+		REX::INFO("{:*^50}", "SETTINGS");
 
 		ReadSettings(R"(Data\SKSE\Plugins\po3_LightPlacer.ini)");
 
@@ -19,13 +22,13 @@ namespace SETTINGS
 			}
 		}
 
-		logger::info("");
-		logger::info("bShowMarkers : {}", showDebugMarkers);
-		logger::info("bDisableAllGameLights : {}", disableAllGameLights);
-		logger::info("fGlobalLightRadiusMult : {}", globalLightRadius);
-		logger::info("fGlobalLightFadeMult : {}", globalLightFade);
-		logger::info("LightBlackList : {} entries", blackListedLights.size());
-		logger::info("LightWhiteList : {} entries", whiteListedLights.size());
+		REX::INFO("");
+		REX::INFO("bShowMarkers : {}", showDebugMarkers);
+		REX::INFO("bDisableAllGameLights : {}", disableAllGameLights);
+		REX::INFO("fGlobalLightRadiusMult : {}", globalLightRadiusMult);
+		REX::INFO("fGlobalLightFadeMult : {}", globalLightFadeMult);
+		REX::INFO("LightBlackList : {} entries", blackListedLights.size());
+		REX::INFO("LightWhiteList : {} entries", whiteListedLights.size());
 
 		loadDebugMarkers = showDebugMarkers;
 	}
@@ -67,14 +70,14 @@ namespace SETTINGS
 		showDebugMarkers = !showDebugMarkers;
 	}
 
-	float Cache::GetGlobalLightFade() const
+	float Cache::GetGlobalLightFadeMult() const
 	{
-		return globalLightFade;
+		return globalLightFadeMult;
 	}
 
-	float Cache::GetGlobalLightRadius() const
+	float Cache::GetGlobalLightRadiusMult() const
 	{
-		return globalLightRadius;
+		return globalLightRadiusMult;
 	}
 
 	bool Cache::ShouldDisableLights() const
@@ -96,7 +99,7 @@ namespace SETTINGS
 
 	void Cache::ReadSettings(std::string_view a_path)
 	{
-		logger::info("Reading {}...", a_path);
+		REX::INFO("Reading {}...", a_path);
 
 		CSimpleIniA ini;
 		ini.SetUnicode();
@@ -111,14 +114,14 @@ namespace SETTINGS
 			disableAllGameLights = ini.GetBoolValue("Settings", "bDisableAllGameLights", false);
 		}
 
-		globalLightFade = static_cast<float>(ini.GetDoubleValue("Settings", "fGlobalLightFadeMult", 1.0));
-		globalLightRadius = static_cast<float>(ini.GetDoubleValue("Settings", "fGlobalLightRadiusMult", 1.0));
+		globalLightFadeMult = static_cast<float>(ini.GetDoubleValue("Settings", "fGlobalLightFadeMult", globalLightFadeMult));
+		globalLightRadiusMult = static_cast<float>(ini.GetDoubleValue("Settings", "fGlobalLightRadiusMult", globalLightRadiusMult));
 
 		const auto add_to_list = [&](std::string_view a_listName, StringSet& a_list) {
 			CSimpleIniA::TNamesDepend keys;
 			ini.GetAllKeys(a_listName.data(), keys);
 			for (const auto& key : keys) {
-				a_list.emplace(string::trim_copy(key.pItem));
+				a_list.emplace(REX::STR::TRIM_COPY(key.pItem));
 			}
 		};
 

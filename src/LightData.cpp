@@ -3,22 +3,22 @@
 #include "Settings.h"
 #include "SourceData.h"
 
-const RE::NiPointer<RE::NiPointLight>& LightOutput::GetLight() const
+const RE::NiPointer<RE::NiPointLight>& LightInstance::GetLight() const
 {
 	return niLight;
 }
 
-bool LightOutput::DimLight(const float a_dimmer) const
+void LightInstance::CullLight(bool a_hide, LIGHT_CULL_FLAGS a_flags) const
 {
-	if (a_dimmer < 1.0f) {
-		niLight->fade *= a_dimmer;
-		return true;
-	}
-
-	return false;
+	LightData::CullLight(niLight.get(), debugMarker.get(), a_hide, a_flags);
 }
 
-void LightOutput::ReattachLight() const
+void LightInstance::DimLight(const float a_dimmer) const
+{
+	niLight->fade *= a_dimmer;
+}
+
+void LightInstance::ReattachLight() const
 {
 	if (bsLight) {
 		RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]->AddLight(bsLight.get());
@@ -29,7 +29,7 @@ void LightOutput::ReattachLight() const
 	}
 }
 
-void LightOutput::RemoveLight(bool a_clearData) const
+void LightInstance::RemoveLight(bool a_clearData) const
 {
 	if (Settings::GetSingleton()->CanShowDebugMarkers()) {
 		HideDebugMarker();
@@ -46,80 +46,18 @@ void LightOutput::RemoveLight(bool a_clearData) const
 	}
 }
 
-void LightOutput::ShowDebugMarker() const
+void LightInstance::ShowDebugMarker() const
 {
 	if (debugMarker) {
 		debugMarker->SetAppCulled(false);
 	}
 }
 
-void LightOutput::HideDebugMarker() const
+void LightInstance::HideDebugMarker() const
 {
 	if (debugMarker) {
 		debugMarker->SetAppCulled(true);
 	}
-}
-
-bool LightData::IsValid() const
-{
-	return light != nullptr;
-}
-
-std::string LightData::GetDebugMarkerName(std::string_view a_lightName)
-{
-	return std::format("{}[{}]", LP_DEBUG, a_lightName);
-}
-
-std::string LightData::GetNodeName(const RE::NiPoint3& a_point, const std::string& path, std::uint32_t a_index) const
-{
-	return std::format("{}[{}|{},{},{}]#{}", LP_NODE, path, a_point.x + offset.x, a_point.y + offset.y, a_point.z + offset.z, a_index);
-}
-
-std::string LightData::GetNodeName(RE::NiAVObject* a_obj, const std::string& path, std::uint32_t a_index) const
-{
-	const auto& pos = a_obj->local.translate;
-	return std::format("{}[{}|{}({},{},{})]#{}", LP_NODE, path, a_obj->name.c_str(), pos.x + offset.x, pos.y + offset.y, pos.z + offset.z, a_index);
-}
-
-bool LightData::IsDynamicLight(const RE::TESObjectREFR* a_ref) const
-{
-	if (light->data.flags.any(RE::TES_LIGHT_FLAGS::kDynamic) || GetCastsShadows()) {
-		return true;
-	}
-
-	if (a_ref) {
-		if (a_ref->IsActor()) {
-			return true;
-		}
-		if (const auto baseObject = a_ref->GetBaseObject(); baseObject && baseObject->IsInventoryObject()) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-RE::NiAVObject* LightData::AttachDebugMarker(RE::NiNode* a_node, std::string_view a_debugMarkerName) const
-{
-	if (!Settings::GetSingleton()->LoadDebugMarkers()) {
-		return nullptr;
-	}
-
-	RE::NiNodePtr                               loadedModel;
-	constexpr RE::BSModelDB::DBTraits::ArgsType args{};
-
-	const auto create_params = GetDebugMarkerParams();
-
-	if (const auto error = Demand(create_params.modelName, loadedModel, args); error == RE::BSResource::ErrorCode::kNone) {
-		if (const auto clonedModel = loadedModel->Clone()) {
-			loadedModel.reset();
-			PostProcessDebugMarker(clonedModel, create_params, a_debugMarkerName);
-			RE::AttachNode(a_node, clonedModel);
-			return clonedModel;
-		}
-	}
-
-	return nullptr;
 }
 
 bool LightData::GetCastsShadows() const
@@ -135,19 +73,12 @@ RE::NiColor LightData::GetDiffuse() const
 
 float LightData::GetRadius() const
 {
-	return (radius > 0.0f ? radius : static_cast<float>(light->data.radius)) * Settings::GetSingleton()->GetGlobalLightRadius();
+	return (radius > 0.0f ? radius : static_cast<float>(light->data.radius)) * Settings::GetSingleton()->GetGlobalLightRadiusMult();
 }
 
 float LightData::GetFade() const
 {
-	return (fade > 0.0f ? fade : light->fade) * Settings::GetSingleton()->GetGlobalLightFade();
-}
-
-float LightData::GetScaledValue(float a_value, float a_scale) const
-{
-	return flags.any(LIGHT_FLAGS::IgnoreScale) ?
-	           a_value :
-	           a_value * a_scale;
+	return (fade > 0.0f ? fade : light->fade) * Settings::GetSingleton()->GetGlobalLightFadeMult();
 }
 
 float LightData::GetScaledRadius(float a_scale) const
@@ -158,6 +89,13 @@ float LightData::GetScaledRadius(float a_scale) const
 float LightData::GetScaledFade(float a_scale) const
 {
 	return GetScaledValue(GetFade(), a_scale);
+}
+
+float LightData::GetScaledValue(float a_value, float a_scale) const
+{
+	return flags.any(LIGHT_FLAGS::IgnoreScale) ?
+	           a_value :
+	           a_value * a_scale;
 }
 
 float LightData::GetFOV() const
@@ -224,7 +162,18 @@ float LightData::GetNearDistance() const
 	return GetCastsShadows() ? light->data.nearDistance : 5.0f;
 }
 
-RE::ShadowSceneNode::LIGHT_CREATE_PARAMS LightData::GetParams(const RE::TESObjectREFR* a_ref) const
+std::string LightData::GetNodeName(const RE::NiPoint3& a_point, const std::string& path, std::uint32_t a_index) const
+{
+	return std::format("{}[{}|{},{},{}]#{}", LP_NODE, path, a_point.x + offset.x, a_point.y + offset.y, a_point.z + offset.z, a_index);
+}
+
+std::string LightData::GetNodeName(RE::NiAVObject* a_obj, const std::string& path, std::uint32_t a_index) const
+{
+	const auto& pos = a_obj->local.translate;
+	return std::format("{}[{}|{}({},{},{})]#{}", LP_NODE, path, a_obj->name.c_str(), pos.x + offset.x, pos.y + offset.y, pos.z + offset.z, a_index);
+}
+
+RE::ShadowSceneNode::LIGHT_CREATE_PARAMS LightData::GetParams(RE::TESObjectREFR* a_ref) const
 {
 	RE::ShadowSceneNode::LIGHT_CREATE_PARAMS params{};
 	params.dynamic = IsDynamicLight(a_ref);
@@ -248,7 +197,21 @@ bool LightData::GetPortalStrict() const
 	return flags.any(LIGHT_FLAGS::PortalStrict) || light->data.flags.any(RE::TES_LIGHT_FLAGS::kPortalStrict);
 }
 
-LightOutput LightData::GenLight(RE::TESObjectREFR* a_ref, RE::NiNode* a_node, std::string_view a_lightName, float a_scale) const
+bool LightData::IsDynamicLight(RE::TESObjectREFR* a_ref) const
+{
+	if (light->data.flags.any(RE::TES_LIGHT_FLAGS::kDynamic) || GetCastsShadows()) {
+		return true;
+	}
+
+	return a_ref->IsActor() || a_ref->CanBeMoved();
+}
+
+bool LightData::IsValid() const
+{
+	return light != nullptr;
+}
+
+LightInstance LightData::GenLight(RE::TESObjectREFR* a_ref, RE::NiNode* a_node, std::string_view a_lightName, float a_scale) const
 {
 	RE::BSLight*      bsLight = nullptr;
 	RE::NiPointLight* niLight = nullptr;
@@ -258,14 +221,21 @@ LightOutput LightData::GenLight(RE::TESObjectREFR* a_ref, RE::NiNode* a_node, st
 		return { bsLight, niLight, debugMarker };
 	}
 
-	const auto debugMarkerName = GetDebugMarkerName(a_lightName);
+	const bool loadDebugMarkers = Settings::GetSingleton()->LoadDebugMarkers();
 
-	niLight = netimmerse_cast<RE::NiPointLight*>(RE::GetObjectByName(a_node, a_lightName));
+	std::string debugMarkerName;
+	if (loadDebugMarkers) {
+		debugMarkerName = GetDebugMarkerName(a_lightName);
+	}
+
+	niLight = netimmerse_cast<RE::NiPointLight*>(RE::GetChildByName(a_node, a_lightName));
 	if (!niLight) {
 		niLight = RE::NiPointLight::Create();
 		niLight->name = a_lightName;
 		RE::AttachNode(a_node, niLight);
-		debugMarker = AttachDebugMarker(a_node, debugMarkerName);
+		if (loadDebugMarkers) {
+			debugMarker = AttachDebugMarker(a_node, debugMarkerName);
+		}
 	}
 
 	if (niLight) {
@@ -289,7 +259,7 @@ LightOutput LightData::GenLight(RE::TESObjectREFR* a_ref, RE::NiNode* a_node, st
 			bsLight = shadowSceneNode->AddLight(niLight, GetParams(a_ref));
 		}
 
-		if (!debugMarker) {
+		if (loadDebugMarkers && !debugMarker) {
 			debugMarker = RE::GetObjectByName(a_node, debugMarkerName);
 		}
 
@@ -300,53 +270,88 @@ LightOutput LightData::GenLight(RE::TESObjectREFR* a_ref, RE::NiNode* a_node, st
 	}
 
 	return { bsLight, niLight, debugMarker };
+}
+
+std::string LightData::GetDebugMarkerName(std::string_view a_lightName)
+{
+	return std::format("{}[{}]", LP_DEBUG, a_lightName);
+}
+
+RE::NiAVObject* LightData::AttachDebugMarker(RE::NiNode* a_node, std::string_view a_debugMarkerName) const
+{
+	if (!Settings::GetSingleton()->LoadDebugMarkers()) {
+		return nullptr;
+	}
+
+	RE::NiNodePtr                               loadedModel;
+	constexpr RE::BSModelDB::DBTraits::ArgsType args{};
+
+	const auto create_params = GetDebugMarkerParams();
+
+	if (const auto error = Demand(create_params.modelName, loadedModel, args); error == RE::BSResource::ErrorCode::kNone) {
+		if (const auto clonedModel = netimmerse_cast<RE::NiAVObject*>(loadedModel->Clone())) {
+			loadedModel.reset();
+			PostProcessDebugMarker(clonedModel, create_params, a_debugMarkerName);
+			RE::AttachNode(a_node, clonedModel);
+			return clonedModel;
+		}
+	}
+
+	return nullptr;
 };
 
-LIGHT_CULL_FLAGS LightData::GetCulledFlag(RE::NiPointLight* a_light)
+LIGHT_CULL_FLAGS LightData::GetCulledFlag(const RE::NiPointLight* a_light)
 {
 	return static_cast<LIGHT_CULL_FLAGS>(std::bit_cast<uint32_t>(a_light->ambient.red) >> 24);
 }
 
 void LightData::CullLight(RE::NiPointLight* a_light, RE::NiAVObject* a_debugMarker, bool a_hide, LIGHT_CULL_FLAGS a_flags)
 {
-	a_light->SetAppCulled(a_hide);
+	if (!a_light) {
+		return;
+	}
 
-	std::uint32_t bits = std::bit_cast<std::uint32_t>(a_light->ambient.red);
+	constexpr std::uint32_t CULL_MASK = 0xFF000000;
+
+	auto       bits = std::bit_cast<std::uint32_t>(a_light->ambient.red);
+	const auto flagBits = static_cast<std::uint32_t>(std::to_underlying(a_flags)) << 24;
 
 	if (a_hide) {
-		bits = (bits & 0x00FFFFFF) | (static_cast<std::uint32_t>(std::to_underlying(a_flags)) << 24);
+		bits |= flagBits;
 	} else {
-		bits &= ~(static_cast<uint32_t>(std::to_underlying(a_flags)) << 24);
+		bits &= ~flagBits;
 	}
 
 	a_light->ambient.red = std::bit_cast<float>(bits);
 
+	const bool culled = (bits & CULL_MASK) != 0;
+	a_light->SetAppCulled(culled);
+
 	if (Settings::GetSingleton()->CanShowDebugMarkers() && a_debugMarker) {
-		a_debugMarker->SetAppCulled(a_hide);
+		a_debugMarker->SetAppCulled(culled);
 	}
 }
 
-const char* LightData::GetCulledStatus(RE::NiPointLight* a_light)
+const char* LightData::GetCulledStatus(const RE::NiPointLight* a_light)
 {
+	static constexpr std::array<const char*, 8> HIDDEN_STATUS{
+		"hidden",
+		"hidden [conditions]",
+		"hidden [game]",
+		"hidden [game|conditions]",
+		"hidden [script]",
+		"hidden [script|conditions]",
+		"hidden [script|game]",
+		"hidden [script|game|conditions]",
+	};
+
 	if (!a_light->GetAppCulled()) {
 		return "visible";
 	}
 
-	const REX::EnumSet<LIGHT_CULL_FLAGS, std::uint8_t> flags(static_cast<LIGHT_CULL_FLAGS>(std::bit_cast<uint32_t>(a_light->ambient.red) >> 24));
+	const auto cullFlags = std::to_underlying(GetCulledFlag(a_light)) & (HIDDEN_STATUS.size() - 1);
 
-	// script > game > conditions
-
-	if (flags.any(LIGHT_CULL_FLAGS::Script)) {
-		return "hidden [script]";
-	}
-	if (flags.any(LIGHT_CULL_FLAGS::Game)) {
-		return "hidden [game]";
-	}
-	if (flags.any(LIGHT_CULL_FLAGS::Conditions)) {
-		return "hidden [conditions]";
-	}
-
-	return "hidden";
+	return HIDDEN_STATUS[cullFlags];
 }
 
 void LightData::PostProcessDebugMarker(RE::NiAVObject* a_obj, const MARKER_CREATE_PARAMS& a_params, std::string_view a_debugMarkerName)
@@ -366,29 +371,29 @@ LightData::MARKER_CREATE_PARAMS LightData::GetDebugMarkerParams() const
 {
 	if (GetCastsShadows()) {
 		if (light->data.flags.any(RE::TES_LIGHT_FLAGS::kHemiShadow)) {
-			return { "marker_halfomni.nif", "marker_halfomni:0", 0.25f, RE::NiPoint3(0, -1.5708f, 0) };
+			return { .modelName = "marker_halfomni.nif", .scale = 0.25f, .rotation = RE::NiPoint3(0, -1.5708f, 0) };
 		}
 		if (light->data.flags.any(RE::TES_LIGHT_FLAGS::kSpotShadow)) {
-			return { "marker_spotlight.nif", "marker_spotlight:0", 1.0f, RE::NiPoint3(-RE::NI_PI, 0, -RE::NI_PI) };
+			return { .modelName = "marker_spotlight.nif", .scale = 1.0f, .rotation = RE::NiPoint3(-RE::NI_PI, 0, -RE::NI_PI) };
 		}
-		return { "marker_lightshadow.nif", "marker_lightshadow:0", 0.25f, RE::NiPoint3() };
+		return { .modelName = "marker_lightshadow.nif", .scale = 0.25f, .rotation = RE::NiPoint3() };
 	}
-	return { "marker_light.nif", "marker_light:0", 0.25f, RE::NiPoint3() };
+	return { .modelName = "marker_light.nif", .scale = 0.25f, .rotation = RE::NiPoint3() };
 }
 
-void LIGH::LightSourceData::ReadConditions()
+void LIGH::LightDefinition::ReadConditions()
 {
 	if (!conditions.empty()) {
 		ConditionParser::BuildCondition(data.conditions, conditions);
 	}
 }
 
-bool LIGH::LightSourceData::PostProcess()
+bool LIGH::LightDefinition::PostProcess()
 {
 	if (!lightEDID.contains("|")) {
 		data.light = RE::TESForm::LookupByEditorID<RE::TESObjectLIGH>(lightEDID);
 	} else {
-		auto edids = string::split(lightEDID, "|");
+		auto edids = REX::STR::SPLIT(lightEDID, "|");
 		for (const auto& edid : edids) {
 			if (auto form = RE::TESForm::LookupByEditorID<RE::TESObjectLIGH>(edid)) {
 				data.light = form;
@@ -402,18 +407,30 @@ bool LIGH::LightSourceData::PostProcess()
 	}
 
 	data.emittanceForm = RE::TESForm::LookupByEditorID(emittanceFormEDID);
+	emittanceFormEDID = {};
 
 	ReadConditions();
+	conditions = {};
 
 	return true;
 }
 
-bool LIGH::LightSourceData::IsStaticLight() const
+bool LIGH::LightDefinition::IsStaticLight() const
 {
-	return data.offset == RE::NiPoint3::Zero() && data.rotation == RE::NiPoint3::Zero() && positionController.empty() && rotationController.empty();
+	return data.offset == RE::NiPoint3::Zero() && data.rotation == RE::NiPoint3::Zero() && !positionController && !rotationController;
 }
 
-RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, const RE::NiPoint3& a_point, const std::string& path, std::uint32_t a_index) const
+bool LIGH::LightDefinition::HasControllers() const
+{
+	return positionController || rotationController || colorController || radiusController || fadeController;
+}
+
+bool LIGH::LightDefinition::RequireUpdates() const
+{
+	return data.conditions || HasControllers() || !data.light->GetNoFlicker();
+}
+
+RE::NiNode* LIGH::LightDefinition::GetOrCreateNode(RE::NiNode* a_root, const RE::NiPoint3& a_point, const std::string& path, std::uint32_t a_index) const
 {
 	if (a_root) {
 		if (a_point == RE::NiPoint3::Zero() && IsStaticLight()) {
@@ -422,7 +439,7 @@ RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, const RE:
 
 		auto name = data.GetNodeName(a_point, path, a_index);
 
-		auto node = RE::GetObjectByName(a_root, name);
+		auto node = RE::GetChildByName(a_root, name);
 		if (!node) {
 			if (node = RE::NiNode::Create(1); node) {
 				node->name = name;
@@ -430,7 +447,6 @@ RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, const RE:
 				if (data.rotation != RE::NiPoint3::Zero()) {
 					node->local.rotate = RE::ToMatrix(data.rotation);
 				}
-				node->local.rotate = RE::ToMatrix(data.rotation);
 				RE::AttachNode(a_root, node);
 			}
 		}
@@ -441,7 +457,7 @@ RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, const RE:
 	return nullptr;
 }
 
-RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, const std::string& a_nodeName, const std::string& path, std::uint32_t a_index) const
+RE::NiNode* LIGH::LightDefinition::GetOrCreateNode(RE::NiNode* a_root, const std::string& a_nodeName, const std::string& path, std::uint32_t a_index) const
 {
 	if (!a_root) {
 		return nullptr;
@@ -451,7 +467,7 @@ RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, const std
 	return GetOrCreateNode(a_root, obj, path, a_index);
 }
 
-RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, RE::NiAVObject* a_obj, const std::string& path, std::uint32_t a_index) const
+RE::NiNode* LIGH::LightDefinition::GetOrCreateNode(RE::NiNode* a_root, RE::NiAVObject* a_obj, const std::string& path, std::uint32_t a_index) const
 {
 	if (!a_root || !a_obj) {
 		return nullptr;
@@ -489,7 +505,7 @@ RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, RE::NiAVO
 			return a_root;
 		};
 
-		auto attachNode = geometry ? getGeometryAttachNode(geometry) : a_obj->AsNode();
+		const auto attachNode = geometry ? getGeometryAttachNode(geometry) : a_obj->AsNode();
 		if (geometry) {
 			newNode->local.translate = attachNode == a_root ? geometry->modelBound.center : geometry->local.translate;
 		}
@@ -504,7 +520,7 @@ RE::NiNode* LIGH::LightSourceData::GetOrCreateNode(RE::NiNode* a_root, RE::NiAVO
 	return newNode;
 }
 
-std::string LIGH::LightSourceData::GetLightName(const SourceAttachDataPtr& a_srcData, const std::string& path, std::uint32_t a_index) const
+std::string LIGH::LightDefinition::GetLightName(const SourceAttachData& a_srcData, const std::string& path, std::uint32_t a_index) const
 {
 	if (a_srcData.miscID != std::numeric_limits<std::uint32_t>::max()) {
 		return std::format("{}[{}|{}]({})#{}", LightData::LP_LIGHT, path, lightEDID, a_srcData.miscID, a_index);
@@ -513,235 +529,16 @@ std::string LIGH::LightSourceData::GetLightName(const SourceAttachDataPtr& a_src
 	return std::format("{}[{}|{}]#{}", LightData::LP_LIGHT, path, lightEDID, a_index);
 }
 
-void REFR_LIGH::NodeVisHelper::InsertConditionalNodes(const std::vector<std::string>& a_nodes, bool a_isVisble)
+RE::TESForm* LIGH::LightDefinition::GetEmittanceForm(const RE::TESObjectREFRPtr& a_ref) const
 {
-	for (const auto& nodeName : a_nodes) {
-		conditionalNodes.insert_or_assign(nodeName, a_isVisble);
+	if (data.emittanceForm) {
+		return data.emittanceForm;
 	}
-}
 
-void REFR_LIGH::NodeVisHelper::UpdateNodeVisibility(const RE::TESObjectREFR* a_ref, std::string_view a_nodeName)
-{
-	if (canCullAddonNodes || canCullNodes) {
-		RE::NiAVObject* node = nullptr;
-		if (a_nodeName.empty()) {
-			node = a_ref->Get3D();
-		} else {
-			node = RE::GetObjectByName(a_ref->Get3D(), a_nodeName);
-		}
-		if (node) {
-			if (canCullAddonNodes) {
-				RE::ToggleMasterParticleAddonNodes(node->AsNode(), isVisible);
-			}
-			if (canCullNodes) {
-				RE::BSVisit::TraverseScenegraphObjects(node, [&](RE::NiAVObject* a_obj) {
-					if (const auto it = conditionalNodes.find(a_obj->name.c_str()); it != conditionalNodes.end()) {
-						a_obj->SetAppCulled(!it->second);
-					}
-					return RE::BSVisit::BSVisitControl::kContinue;
-				});
-			}
-		}
-		Reset();
-	}
-}
-
-void REFR_LIGH::NodeVisHelper::Reset()
-{
-	isVisible = false;
-	canCullAddonNodes = false;
-	canCullNodes = false;
-}
-
-REFR_LIGH::REFR_LIGH(const LIGH::LightSourceData& a_lightSource, const LightOutput& a_lightOutput, const RE::TESObjectREFRPtr& a_ref) :
-	data(a_lightSource.data),
-	output(a_lightOutput),
-	lightControllers(a_lightSource)
-{
-	if (!data.emittanceForm && data.flags.none(LIGHT_FLAGS::NoExternalEmittance)) {
+	if (data.flags.none(LIGHT_FLAGS::NoExternalEmittance)) {
 		auto xData = a_ref->extraList.GetByType<RE::ExtraEmittanceSource>();
-		data.emittanceForm = xData ? xData->source : nullptr;
-	}
-}
-
-void REFR_LIGH::ReattachLight(RE::TESObjectREFR* a_ref)
-{
-	const auto& niLight = output.GetLight();
-
-	if (!niLight || !niLight->parent) {
-		return;
+		return xData ? xData->source : nullptr;
 	}
 
-	output = data.GenLight(a_ref, niLight->parent, niLight->name, a_ref->GetScale());
-
-	if (Settings::GetSingleton()->CanShowDebugMarkers()) {
-		output.ShowDebugMarker();
-	}
-}
-
-bool REFR_LIGH::ShouldUpdateConditions(const ConditionUpdateFlags a_flags) const
-{
-	if (!data.conditions || a_flags == ConditionUpdateFlags::Skip) {
-		return false;
-	}
-
-	auto& niLight = output.GetLight();
-
-	const REX::EnumSet<LIGHT_CULL_FLAGS, std::uint8_t> cullFlags{ LightData::GetCulledFlag(niLight.get()) };
-
-	if (cullFlags.any(LIGHT_CULL_FLAGS::Game, LIGHT_CULL_FLAGS::Script)) {
-		return false;
-	}
-
-	if (a_flags == ConditionUpdateFlags::Forced) {
-		return true;
-	}
-
-	const bool requiresCellTransition = data.flags.any(LIGHT_FLAGS::UpdateOnCellTransition);
-	const bool requiresWaiting = data.flags.any(LIGHT_FLAGS::UpdateOnWaiting);
-
-	if (requiresCellTransition || requiresWaiting) {
-		if (requiresCellTransition && requiresWaiting) {
-			return (a_flags & ConditionUpdateFlags::UpdateRequired) != 0;
-		}
-
-		if (requiresCellTransition) {
-			return (a_flags & ConditionUpdateFlags::CellTransition) != 0;
-		}
-
-		if (requiresWaiting) {
-			return (a_flags & ConditionUpdateFlags::Waiting) != 0;
-		}
-	}
-
-	return true;
-}
-
-void REFR_LIGH::UpdateAnimation(float a_delta, float a_scalingFactor)
-{
-	auto scale = data.flags.any(LIGHT_FLAGS::IgnoreScale) ? 1.0f : a_scalingFactor;
-	lightControllers.UpdateAnimation(output.GetLight(), a_delta, scale);
-}
-
-void REFR_LIGH::UpdateConditions(RE::TESObjectREFR* a_ref, NodeVisHelper& a_nodeVisHelper, ConditionUpdateFlags a_flags)
-{
-	if (!ShouldUpdateConditions(a_flags)) {
-		return;
-	}
-
-	if (a_flags != ConditionUpdateFlags::Normal) {
-		lastVisibleState = std::nullopt;
-	}
-
-	const bool isVisible = data.conditions->IsTrue(a_ref, a_ref);
-	if (lastVisibleState != isVisible) {
-		lastVisibleState = isVisible;
-
-		auto& niLight = output.GetLight();
-		auto& debugMarker = output.debugMarker;
-
-		LightData::CullLight(niLight.get(), debugMarker.get(), !isVisible, LIGHT_CULL_FLAGS::Conditions);
-
-		a_nodeVisHelper.isVisible |= isVisible;
-		a_nodeVisHelper.canCullAddonNodes |= data.flags.any(LIGHT_FLAGS::SyncAddonNodes);
-		a_nodeVisHelper.canCullNodes |= !data.conditionalNodes.empty();
-
-		if (!data.conditionalNodes.empty()) {
-			a_nodeVisHelper.InsertConditionalNodes(data.conditionalNodes, isVisible);
-		}
-	}
-}
-
-void REFR_LIGH::UpdateEmittance(RE::TESObjectCELL* a_cell) const
-{
-	auto& niLight = output.GetLight();
-
-	if (niLight && data.emittanceForm) {
-		auto emittanceColor = RE::COLOR_WHITE;
-		if (const auto lightForm = data.emittanceForm->As<RE::TESObjectLIGH>()) {
-			emittanceColor = lightForm->emittanceColor;
-		} else if (const auto region = data.emittanceForm->As<RE::TESRegion>()) {
-			auto& emittanceSrcMap = a_cell->loadedData->emittanceSourceRefMap;
-
-			emittanceColor = region->emittanceColor;
-			if (emittanceColor == RE::COLOR_BLACK || emittanceSrcMap.find(region) == emittanceSrcMap.end()) {
-				RE::UpdateRegionEmittance(emittanceColor, region);
-			}
-		}
-		niLight->diffuse = data.GetDiffuse() * emittanceColor;
-	}
-}
-
-void REFR_LIGH::UpdateVanillaFlickering() const
-{
-	auto& niLight = output.GetLight();
-
-	if (data.light->data.flags.any(RE::TES_LIGHT_FLAGS::kFlicker, RE::TES_LIGHT_FLAGS::kFlickerSlow)) {
-		const auto flickerDelta = RE::BSTimer::GetSingleton()->delta * data.light->data.flickerPeriodRecip;
-
-		auto constAttenOffset = niLight->constAttenuation + (clib_util::RNG().generate<float>(1.1f, 13.1f) * flickerDelta);
-		auto linearAttenOffset = niLight->linearAttenuation + (clib_util::RNG().generate<float>(1.2f, 13.2f) * flickerDelta);
-		auto quadraticAttenOffset = niLight->quadraticAttenuation + (clib_util::RNG().generate<float>(1.3f, 19.3f) * flickerDelta);
-
-		constAttenOffset = std::fmod(constAttenOffset, RE::NI_TWO_PI);
-		linearAttenOffset = std::fmod(linearAttenOffset, RE::NI_TWO_PI);
-		quadraticAttenOffset = std::fmod(quadraticAttenOffset, RE::NI_TWO_PI);
-
-		niLight->constAttenuation = constAttenOffset;
-		niLight->linearAttenuation = linearAttenOffset;
-		niLight->quadraticAttenuation = quadraticAttenOffset;
-
-		if (!lightControllers.positionController) {
-			const auto constAttenSine = RE::NiSinQ(constAttenOffset + 1.7f);
-			const auto linearAttenSine = RE::NiSinQ(linearAttenOffset + 0.5f);
-
-			auto flickerMovementMult = ((data.light->data.flickerMovementAmplitude * constAttenSine) * linearAttenSine) * 0.5f;
-			if ((flickerMovementMult + data.light->data.flickerMovementAmplitude) <= 0.0f) {
-				flickerMovementMult = 0.0f;
-			}
-
-			niLight->local.translate.x = flickerMovementMult * constAttenSine;
-			niLight->local.translate.y = flickerMovementMult * linearAttenSine;
-			niLight->local.translate.z = flickerMovementMult * RE::NiSinQ(quadraticAttenOffset + 0.3f);
-
-			RE::UpdateNode(niLight.get());
-		}
-
-		if (!lightControllers.fadeController) {
-			const auto halfIntensityAmplitude = data.light->data.flickerIntensityAmplitude * 0.5f;
-
-			const auto flickerIntensity = std::clamp((RE::NiSinQImpl(linearAttenOffset * 1.3f * (512.0f / RE::NI_TWO_PI) + 52.966763f) + 1.0f) * 0.5f *
-															 (RE::NiSinQImpl(constAttenOffset * 1.1f * (512.0f / RE::NI_TWO_PI) + 152.38132f) + 1.0f) * 0.5f * 0.33333331f +
-														 RE::NiSinQImpl(quadraticAttenOffset * 3.0f * (512.0f / RE::NI_TWO_PI) + 73.3386f) * 0.2f,
-				-1.0f, 1.0f);
-
-			niLight->fade = ((halfIntensityAmplitude * flickerIntensity) + (1.0f - halfIntensityAmplitude)) * data.GetFade();
-		}
-
-	} else {
-		if (data.light->data.flags.none(RE::TES_LIGHT_FLAGS::kPulse, RE::TES_LIGHT_FLAGS::kPulseSlow)) {
-			return;
-		}
-
-		auto constAttenuation = std::fmod(niLight->constAttenuation + (RE::BSTimer::GetSingleton()->delta * data.light->data.flickerPeriodRecip), RE::NI_TWO_PI);
-		niLight->constAttenuation = constAttenuation;
-
-		auto constAttenCosine = RE::NiCosQ(constAttenuation);
-		auto constAttenSine = RE::NiSinQ(constAttenuation);
-
-		if (!lightControllers.fadeController) {
-			const auto halfIntensityAmplitude = data.light->data.flickerIntensityAmplitude * 0.5f;
-			niLight->fade = ((constAttenCosine * halfIntensityAmplitude) + (1.0f - halfIntensityAmplitude)) * data.GetFade();
-		}
-
-		if (!lightControllers.positionController) {
-			const auto movementAmplitude = data.light->data.flickerMovementAmplitude;
-
-			niLight->local.translate.x = movementAmplitude * constAttenCosine;
-			niLight->local.translate.y = movementAmplitude * constAttenSine;
-			niLight->local.translate.z = movementAmplitude * (constAttenSine * constAttenCosine);
-
-			RE::UpdateNode(niLight.get());
-		}
-	}
+	return nullptr;
 }

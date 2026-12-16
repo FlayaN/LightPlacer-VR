@@ -1,24 +1,15 @@
 #include "LightControllers.h"
 
 #include "LightData.h"
+#include "Settings.h"
 
-bool LightAnimData::GetValidColor() const { return IsValid(color); }
-
-bool LightAnimData::GetValidFade() const { return IsValid(fade); }
-
-bool LightAnimData::GetValidRadius() const { return IsValid(radius); }
-
-bool LightAnimData::GetValidTranslation() const { return IsValid(translation); }
-
-bool LightAnimData::GetValidRotation() const { return IsValid(rotation); }
-
-LightControllers::LightControllers(const LIGH::LightSourceData& a_src)
+LightControllers::LightControllers(const LIGH::LightDefinition& a_lightDef)
 {
-	const bool randomAnimStart = a_src.data.flags.any(LIGHT_FLAGS::RandomAnimStart);
+	const bool randomAnimStart = a_lightDef.data.flags.any(LIGHT_FLAGS::RandomAnimStart);
 
-#define INIT_CONTROLLER(controller)                                        \
-	if (!a_src.controller.empty()) {                                       \
-		(controller) = LightController(a_src.controller, randomAnimStart); \
+#define INIT_CONTROLLER(controller)                                              \
+	if (!a_lightDef.controller.empty()) {                                        \
+		(controller) = LightController(&a_lightDef.controller, randomAnimStart); \
 	}
 
 	INIT_CONTROLLER(colorController)
@@ -32,16 +23,19 @@ LightControllers::LightControllers(const LIGH::LightSourceData& a_src)
 
 void LightControllers::UpdateAnimation(const RE::NiPointer<RE::NiPointLight>& a_light, float a_delta, float a_scalingFactor)
 {
+	const auto settings = Settings::GetSingleton();
+
 	if (colorController) {
 		a_light->diffuse = colorController.GetValue(a_delta);
 	}
 	if (radiusController) {
-		const auto newRadius = radiusController.GetValue(a_delta) * a_scalingFactor;
-		a_light->radius = { newRadius, newRadius, newRadius };
+		const auto newRadius = radiusController.GetValue(a_delta) * a_scalingFactor * settings->GetGlobalLightRadiusMult();
+		a_light->radius.x = newRadius;
+		a_light->radius.y = newRadius;
 		a_light->SetLightAttenuation(newRadius);
 	}
 	if (fadeController) {
-		a_light->fade = fadeController.GetValue(a_delta);
+		a_light->fade = fadeController.GetValue(a_delta) * a_scalingFactor * settings->GetGlobalLightFadeMult();
 	}
 	if (const auto parentNode = a_light->parent) {
 		if (positionController) {
