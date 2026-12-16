@@ -20,6 +20,7 @@ enum class LIGHT_FLAGS
 	Linear = (1 << 11),
 
 	// LP flags
+	CenterOnBounds = (1 << 17),
 	UpdateOnWaiting = (1 << 18),
 	UpdateOnCellTransition = (1 << 19),
 	NeedsUpdate = UpdateOnWaiting | UpdateOnCellTransition,
@@ -159,9 +160,11 @@ namespace LIGH
 		bool HasControllers() const;
 		bool RequireUpdates() const;
 
-		RE::NiNode* GetOrCreateNode(RE::NiNode* a_root, const RE::NiPoint3& a_point, const std::string& path, std::uint32_t a_index) const;
+		RE::NiNode* GetOrCreateNode(RE::NiNode* a_root, const RE::NiPoint3& a_point, const std::string& path, std::uint32_t a_index, bool a_followSwitch = false) const;
 		RE::NiNode* GetOrCreateNode(RE::NiNode* a_root, const std::string& a_nodeName, const std::string& path, std::uint32_t a_index) const;
 		RE::NiNode* GetOrCreateNode(RE::NiNode* a_root, RE::NiAVObject* a_obj, const std::string& path, std::uint32_t a_index) const;
+
+		static RE::NiPoint3 GetBoundCenter(RE::NiAVObject* a_obj, const RE::NiAVObject* a_space);
 
 		std::string GetLightName(const SourceAttachData& a_srcData, const std::string& path, std::uint32_t a_index) const;
 
@@ -225,6 +228,9 @@ struct glz::meta<LIGH::LightDefinition>
 					break;
 				case "NoExternalEmittance"_h:
 					s.data.flags.set(LIGHT_FLAGS::NoExternalEmittance);
+					break;
+				case "CenterOnBounds"_h:
+					s.data.flags.set(LIGHT_FLAGS::CenterOnBounds);
 					break;
 				default:
 					break;

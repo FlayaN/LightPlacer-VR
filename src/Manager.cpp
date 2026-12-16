@@ -198,6 +198,15 @@ void LightManager::DetachLights(RE::TESObjectREFR* a_ref, bool a_clearData)
 			});
 			return a_clearData;
 		});
+		// a body torn down with a spell readied never runs the casting art's own detach
+		if (a_clearData) {
+			gameActorMagicLights.erase_if(handle, [&](auto& map) {
+				map.second.visit_all([&](auto& srcMap) {
+					srcMap.second.RemoveLights(true);
+				});
+				return true;
+			});
+		}
 	} else {
 		gameRefLights.erase_if(handle, [&](auto& map) {
 			map.second.RemoveLights(a_clearData);
@@ -324,11 +333,18 @@ void LightManager::AddReferenceEffectLights(RE::ReferenceEffect* a_effect, RE::F
 	AttachLightsImpl(srcData, a_effectFormID);
 }
 
-void LightManager::ReattachReferenceEffectLights(RE::ReferenceEffect* a_effect) const
+void LightManager::ReattachReferenceEffectLights(RE::ReferenceEffect* a_effect)
 {
-	gameReferenceEffectLights.cvisit(a_effect->effectID, [&](auto& map) {
+	const auto found = gameReferenceEffectLights.cvisit(a_effect->effectID, [&](auto& map) {
 		map.second.ReattachLights();
 	});
+
+	// weapon enchantments init before the weapon is attached, so add their lights once they resume on the drawn weapon
+	if (found == 0 && skyrim_cast<RE::WeaponEnchantmentController*>(a_effect->controller)) {
+		if (const auto shaderEffect = a_effect->As<RE::ShaderReferenceEffect>(); shaderEffect && shaderEffect->effectData) {
+			AddReferenceEffectLights(a_effect, shaderEffect->effectData->GetFormID());
+		}
+	}
 }
 
 void LightManager::DetachReferenceEffectLights(RE::ReferenceEffect* a_effect, bool a_clearData)
@@ -344,7 +360,20 @@ void LightManager::AddCastingLights(RE::ActorMagicCaster* a_actorMagicCaster)
 	const auto& root = RE::GetCastingArtNode(a_actorMagicCaster);
 	const auto  ref = a_actorMagicCaster->GetCasterAsActor();
 	const auto  art = RE::GetCastingArt(a_actorMagicCaster);
-	if (!root || !ref || !art) {
+	if (!ref) {
+		return;
+	}
+
+	// a hand holds one casting art at a time, so lights left from a previous art are removed before attaching
+	const auto castingSrc = std::to_underlying(a_actorMagicCaster->castingSource);
+	gameActorMagicLights.visit(ref->CreateRefHandle().native_handle(), [&](auto& map) {
+		map.second.erase_if(castingSrc, [&](auto& srcMap) {
+			srcMap.second.RemoveLights(true);
+			return true;
+		});
+	});
+
+	if (!root || !art) {
 		return;
 	}
 
@@ -352,9 +381,20 @@ void LightManager::AddCastingLights(RE::ActorMagicCaster* a_actorMagicCaster)
 	if (!srcData.IsValid()) {
 		return;
 	}
-	srcData.miscID = std::to_underlying(a_actorMagicCaster->castingSource);
+	srcData.miscID = castingSrc;
 
 	AttachLightsImpl(srcData, art->GetFormID());
+}
+
+void LightManager::ReattachCastingLights(const RE::ActorHandle& a_handle) const
+{
+	auto handle = a_handle.native_handle();
+
+	gameActorMagicLights.cvisit(handle, [&](auto& map) {
+		map.second.cvisit_all([&](auto& srcMap) {
+			srcMap.second.ReattachLights();
+		});
+	});
 }
 
 void LightManager::UpdateCastingLights(RE::ActorMagicCaster* a_actorMagicCaster, float a_delta)
@@ -390,9 +430,9 @@ void LightManager::UpdateCastingLights(RE::ActorMagicCaster* a_actorMagicCaster,
 
 void LightManager::DetachCastingLights(RE::ActorMagicCaster* a_actorMagicCaster)
 {
-	const auto& root = RE::GetCastingArtNode(a_actorMagicCaster);
-	const auto  ref = a_actorMagicCaster->GetCasterAsActor();
-	if (!root || !ref) {
+	// the casting art may already be gone when it is detached, and the lights are keyed by actor and hand alone
+	const auto ref = a_actorMagicCaster->GetCasterAsActor();
+	if (!ref) {
 		return;
 	}
 
@@ -594,6 +634,18 @@ void LightManager::ProcessCollectedLights(const SourceAttachData& a_srcAttachDat
 		}
 	}
 
+	// a harvestable plant's switch picks its picked / unpicked look; only there does a point light follow the switch
+	const bool followSwitch = [&] {
+		const auto base = a_srcAttachData.type == SOURCE_TYPE::kRef && a_srcAttachData.ref ? a_srcAttachData.ref->GetBaseObject() : nullptr;
+		if (const auto flora = base ? base->As<RE::TESFlora>() : nullptr) {
+			return flora->produceItem != nullptr;
+		}
+		if (const auto tree = base ? base->As<RE::TESObjectTREE>() : nullptr) {
+			return tree->produceItem != nullptr;
+		}
+		return false;
+	}();
+
 	auto processLightGroup = [&](auto& groups) {
 		for (const auto& group : groups) {
 			const auto& [entries, lightDef, path] = *group;
@@ -602,8 +654,8 @@ void LightManager::ProcessCollectedLights(const SourceAttachData& a_srcAttachDat
 
 			if constexpr (std::is_same_v<std::decay_t<decltype(groups)>, std::vector<Config::PointPlacementPtr>>) {
 				for (const auto& [i, point] : std::views::enumerate(entries)) {
-					if (auto node = lightDef.GetOrCreateNode(a_srcAttachData.attachNode, point, *path, LP_INDEX)) {
-						AttachLight(lightDefPtr, a_srcAttachData, node, *path, LP_INDEX, false);
+					if (auto node = lightDef.GetOrCreateNode(a_srcAttachData.attachNode, point, *path, LP_INDEX, followSwitch)) {
+						AttachLight(lightDefPtr, a_srcAttachData, node, *path, LP_INDEX, RE::IsUnderInactiveSwitchNode(node, a_srcAttachData.attachNode));
 					}
 					++LP_INDEX;
 				}
