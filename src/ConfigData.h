@@ -38,7 +38,7 @@ namespace Config
 	struct Filtered
 	{
 		LIGH::LightDefinition& get()
-			requires (!std::is_same_v<T, LIGH::LightDefinition>)
+			requires(!std::is_same_v<T, LIGH::LightDefinition>)
 		{
 			return data.definition;
 		}
